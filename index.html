@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Neon Hover Racer – Three.js</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; overflow: hidden; background: #000; color: #fff; font-family: Orbitron, Arial, sans-serif; }
+    canvas { display: block; }
+    #hud { position: absolute; inset: 0; z-index: 2; padding: 18px; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; text-shadow: 0 0 10px #0ff; }
+    .row { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .panel { padding: 10px 20px; border: 2px solid #0ff; border-radius: 12px; background: #001018aa; box-shadow: 0 0 18px #00ffff44; backdrop-filter: blur(5px); }
+    #speed { color: #0ff; font-size: 2.5rem; font-weight: 900; line-height: 1; }
+    #timer { color: #fa0; font-size: 1.7rem; }
+    #position { color: #f4f; font-size: 1.7rem; }
+    #boost, #orbs { border: 2px solid #f4f; border-radius: 10px; padding: 8px 20px; color: #f4f; font-weight: 700; background: #001018cc; }
+    #boost.active { color: white; box-shadow: 0 0 24px #f4f; }
+    #orbs { color: #fa0; border-color: #fa0; }
+    #start { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: radial-gradient(circle,#0a0a2a,#000); color: #0ff; padding: 20px; }
+    #start h1 { font-size: clamp(2.2rem,8vw,4rem); letter-spacing: .15em; text-shadow: 0 0 30px #0ff,0 0 55px #f0f; margin: 0 0 14px; }
+    #start p { color: #8ff; line-height: 1.8; }
+    button { pointer-events: auto; margin-top: 20px; padding: 14px 36px; border: 2px solid #0ff; border-radius: 40px; background: transparent; color: #0ff; font: 700 1.1rem Orbitron,Arial; letter-spacing: .12em; cursor: pointer; }
+    button:hover { color: #000; background: #0ff; box-shadow: 0 0 30px #0ff; }
+    #message { display: none; position: absolute; inset: 0; z-index: 4; place-items: center; font-size: clamp(1.5rem,5vw,3rem); color: #0ff; text-shadow: 0 0 24px #0ff; pointer-events: none; }
+    @media (max-width: 600px) { #hud { padding: 9px; } .panel { padding: 8px 10px; } #speed { font-size: 1.8rem; } #timer,#position { font-size: 1rem; } }
+  </style>
+  <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.132.2/build/three.module.js"}}</script>
+</head>
+<body>
+  <div id="hud">
+    <div class="row"><div class="panel"><div id="speed">0</div><small>KM/H</small></div><div class="panel" id="timer">00:00.00</div><div class="panel" id="position">1st</div></div>
+    <div class="row" style="align-items:flex-end"><div id="boost">BOOST</div><div id="orbs">⚡ 0</div></div>
+  </div>
+  <div id="start"><h1>NEON HOVER</h1><p>WASD / ARROWS — STEER &nbsp;|&nbsp; SPACE — BOOST<br>COLLECT ENERGY ORBS</p><button id="startButton">START RACE</button></div>
+  <div id="message"></div>
+  <script type="module">
+    import * as THREE from 'three';
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x050510); scene.fog = new THREE.FogExp2(0x050510, 0.012);
+    const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 500);
+    const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(innerWidth, innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2; document.body.appendChild(renderer.domElement);
+    scene.add(new THREE.AmbientLight(0x778899, 1.3)); const light = new THREE.PointLight(0x00ffff, 90, 100); light.position.set(0, 15, 0); scene.add(light);
+    const pts = [new THREE.Vector3(0,0,-30),new THREE.Vector3(25,0,-25),new THREE.Vector3(35,0,0),new THREE.Vector3(25,0,25),new THREE.Vector3(0,0,30),new THREE.Vector3(-25,0,25),new THREE.Vector3(-35,0,0),new THREE.Vector3(-25,0,-25)];
+    const curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', .5), length = curve.getLength(), width = 14;
+    const trackGeo = new THREE.BufferGeometry(), verts = [], inds = [];
+    for (let i=0;i<=300;i++) { const p=curve.getPointAt(i/300), t=curve.getTangentAt(i/300), n=new THREE.Vector3(-t.z,0,t.x).normalize(); const l=p.clone().addScaledVector(n,width/2), r=p.clone().addScaledVector(n,-width/2); verts.push(l.x,.03,l.z,r.x,.03,r.z); if(i<300){const b=i*2;inds.push(b,b+1,b+2,b+1,b+3,b+2);} }
+    trackGeo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));trackGeo.setIndex(inds);trackGeo.computeVertexNormals();
+    const track = new THREE.Mesh(trackGeo,new THREE.MeshStandardMaterial({color:0x10243a,emissive:0x003344,emissiveIntensity:.7,metalness:.6,roughness:.4,side:THREE.DoubleSide}));scene.add(track);
+    const grid = new THREE.GridHelper(120,60,0x00ffff,0x153344);grid.position.y=.04;scene.add(grid);
+    const railMat = new THREE.MeshBasicMaterial({color:0xff00ff});
+    for(let i=0;i<300;i+=3){const p=curve.getPointAt(i/300),t=curve.getTangentAt(i/300),n=new THREE.Vector3(-t.z,0,t.x).normalize();for(const side of [-1,1]){const rail=new THREE.Mesh(new THREE.BoxGeometry(.22,.45,1.3),railMat);rail.position.copy(p).addScaledVector(n,side*(width/2+.1));rail.position.y=.32;rail.rotation.y=Math.atan2(t.x,t.z);scene.add(rail);}}
+    const craft=new THREE.Group();scene.add(craft);
+    const body=new THREE.Mesh(new THREE.ConeGeometry(1.15,3.3,4),new THREE.MeshStandardMaterial({color:0x00ffff,emissive:0x008899,emissiveIntensity:1,metalness:.7,roughness:.2}));body.rotation.x=Math.PI/2;body.rotation.z=Math.PI/4;body.position.set(0,.5,-.4);craft.add(body);
+    const cockpit=new THREE.Mesh(new THREE.SphereGeometry(.55,12,10),new THREE.MeshStandardMaterial({color:0x183366,emissive:0x0033aa,emissiveIntensity:.8,metalness:.7}));cockpit.position.set(0,.85,.25);cockpit.scale.set(.8,.5,1.2);craft.add(cockpit);
+    for(const s of [-1,1]){const wing=new THREE.Mesh(new THREE.BoxGeometry(2,.14,.7),new THREE.MeshStandardMaterial({color:0xff00ff,emissive:0x990099,emissiveIntensity:1.5}));wing.position.set(s*1.1,.38,.15);craft.add(wing);}
+    const exhaust=new THREE.Mesh(new THREE.SphereGeometry(.35,12,8),new THREE.MeshBasicMaterial({color:0xff6600}));exhaust.position.set(0,.35,1.35);craft.add(exhaust);
+    const player={x:0,z:-30,y:.8,a:0,speed:0,boost:0,lap:0};craft.position.set(player.x,player.y,player.z);
+    const racers=[];for(let i=0;i<3;i++){const m=new THREE.Mesh(new THREE.ConeGeometry(.9,2.8,4),new THREE.MeshStandardMaterial({color:[0xff3344,0x44ff66,0xff44ff][i],emissive:[0x551122,0x115522,0x551155][i],emissiveIntensity:1}));m.rotation.x=Math.PI/2;m.rotation.z=Math.PI/4;scene.add(m);racers.push({mesh:m,t:i*.035+.01,speed:25+i*2,lap:0});}
+    const orbs=[];const orbMat=new THREE.MeshStandardMaterial({color:0xffaa00,emissive:0xff8800,emissiveIntensity:2});for(let i=0;i<20;i++){const t=i/20+.025,p=curve.getPointAt(t),tan=curve.getTangentAt(t),n=new THREE.Vector3(-tan.z,0,tan.x).normalize();p.addScaledVector(n,(Math.random()-.5)*8);p.y=1.2;const mesh=new THREE.Mesh(new THREE.SphereGeometry(.55,12,10),orbMat);mesh.position.copy(p);scene.add(mesh);orbs.push({mesh,active:true,respawn:0});}
+    const keys=new Set();addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();keys.add(e.code);});addEventListener('keyup',e=>keys.delete(e.code));
+    const ordinal=n=>n===1?'1st':n===2?'2nd':n===3?'3rd':'4th';const fmt=ms=>{const s=ms/1000;return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}.${String(Math.floor(s%1*100)).padStart(2,'0')}`;};
+    let started=false,finished=false,startTime=0,last=performance.now(),orbsCollected=0;const $=id=>document.getElementById(id);
+    $('startButton').onclick=()=>{$('start').style.display='none';started=true;startTime=performance.now();};
+    function nearestT(x,z){let best=0,d=Infinity;for(let i=0;i<200;i++){const p=curve.getPointAt(i/200),q=(p.x-x)**2+(p.z-z)**2;if(q<d){best=i/200;d=q;}}return best;}
+    function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;if(!started){const a=now*.00025;camera.position.set(Math.sin(a)*58,28,Math.cos(a)*58);camera.lookAt(0,0,0);renderer.render(scene,camera);return;}if(finished){renderer.render(scene,camera);return;}
+      if(keys.has('KeyW')||keys.has('ArrowUp'))player.speed+=24*dt;else if(keys.has('KeyS')||keys.has('ArrowDown'))player.speed-=35*dt;else player.speed*=Math.max(0,1-1.1*dt);
+      if(Math.abs(player.speed)>2)player.a+=((keys.has('KeyA')||keys.has('ArrowLeft')?1:0)-(keys.has('KeyD')||keys.has('ArrowRight')?1:0))*1.8*dt*Math.max(-.4,player.speed/42);
+      const boosting=(keys.has('Space')||player.boost>0)&&player.speed>5;if(keys.has('Space')&&player.speed>5)player.boost=Math.min(2.5,player.boost+dt);else player.boost=Math.max(0,player.boost-dt);player.speed=Math.min(42+(boosting?20:0),Math.max(-12,player.speed+(boosting?48*dt:0)));
+      player.x+=Math.sin(player.a)*player.speed*dt;player.z+=Math.cos(player.a)*player.speed*dt;player.y=.8+Math.sin(now*.005)*.08;craft.position.set(player.x,player.y,player.z);craft.rotation.y=player.a;craft.rotation.z=-((keys.has('KeyA')||keys.has('ArrowLeft')?1:0)-(keys.has('KeyD')||keys.has('ArrowRight')?1:0))*.25;
+      const t=nearestT(player.x,player.z);if(player.prevT>.9&&t<.1)player.lap++;player.prevT=t;if(player.lap>=3){finished=true;$('message').style.display='grid';$('message').textContent='RACE FINISHED';}
+      for(const r of racers){r.t+=dt*r.speed/length;if(r.t>=1){r.t-=1;r.lap++;}const p=curve.getPointAt(r.t),tan=curve.getTangentAt(r.t);r.mesh.position.set(p.x,.75,p.z);r.mesh.rotation.set(Math.PI/2,0,Math.atan2(tan.x,tan.z)+Math.PI/4);}
+      for(const o of orbs){if(!o.active){o.respawn-=dt;if(o.respawn<=0){o.active=true;o.mesh.visible=true;}continue;}o.mesh.rotation.y+=dt*2;o.mesh.position.y=1.2+Math.sin(now*.003+o.mesh.position.x)*.25;if(Math.hypot(player.x-o.mesh.position.x,player.z-o.mesh.position.z)<1.8){o.active=false;o.mesh.visible=false;o.respawn=8;orbsCollected++;$('orbs').textContent=`⚡ ${orbsCollected}`;player.speed+=4;}}
+      const progress=player.lap+t,place=1+racers.filter(r=>r.lap+r.t>progress).length;$('position').textContent=ordinal(place);$('speed').textContent=Math.floor(Math.abs(player.speed)*3.6);$('timer').textContent=fmt(now-startTime);$('boost').classList.toggle('active',boosting);
+      const f=new THREE.Vector3(Math.sin(player.a),0,Math.cos(player.a));camera.position.lerp(new THREE.Vector3(player.x-f.x*12,player.y+5,player.z-f.z*12),Math.min(1,dt*6));camera.lookAt(player.x+f.x*4,player.y+1.3,player.z+f.z*4);camera.fov+=(boosting?88:70-camera.fov)*dt*4;camera.updateProjectionMatrix();renderer.render(scene,camera);
+    }
+    requestAnimationFrame(loop);addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+  </script>
+</body>
+</html>
